@@ -1,0 +1,13 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 每個人只能讀寫自己的資料
+    match /users/{uid}/items/{item} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['v', 't', 'd', 's'])
+        && request.resource.data.t is number
+        && request.resource.data.s == request.time;
+    }
+  }
+}
