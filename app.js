@@ -255,8 +255,8 @@
   function Backup() {
     useStore();
     var msg = useState(null), file = useRef(null), on = backup.state !== 'off', last = flag('saved');
-    function save() { var b = new Blob([JSON.stringify(store.exportAll())], { type: 'application/json' }), a = document.createElement('a'), d = new Date(); a.href = URL.createObjectURL(b); a.download = '獸醫國考備份-' + d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + '.json'; a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000); try { localStorage.setItem('ve:@saved', Date.now()); } catch (e) {} store.notify(); }
-    function load(e) { var f = e.target.files[0]; e.target.value = ''; if (!f) return; f.text().then(function (t) { msg[1](['', '已匯入 ' + store.importAll(JSON.parse(t)) + ' 筆紀錄。']); }).catch(function () { msg[1](['err', '這個檔案不是獸醫國考的備份檔，沒有匯入。']); }); }
+    function save() { var b = new Blob([JSON.stringify(store.exportAll())], { type: 'application/json' }), a = document.createElement('a'), d = new Date(); a.href = URL.createObjectURL(b); a.download = '獸醫師國考備份-' + d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + '.json'; a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000); try { localStorage.setItem('ve:@saved', Date.now()); } catch (e) {} store.notify(); }
+    function load(e) { var f = e.target.files[0]; e.target.value = ''; if (!f) return; f.text().then(function (t) { msg[1](['', '已匯入 ' + store.importAll(JSON.parse(t)) + ' 筆紀錄。']); }).catch(function () { msg[1](['err', '這個檔案不是獸醫師國考的備份檔，沒有匯入。']); }); }
     function pick() { keep(); msg[1](null); backup.pick(); }
     return h(R.Fragment, null, h('h1', { className: 'title' }, '備份'),
       store.cloudReady ? h('section', { className: 've-card stack sec' }, h('h2', { className: 'heading' }, '帳號同步'), store.user ? h('div', { className: 'between' }, h('p', { className: 'body' }, '作答紀錄和筆記會自動存到「' + store.user.name + '」的帳號。'), h(V.SyncStatus, { state: status() })) : h(R.Fragment, null, h('p', { className: 'body' }, '登入 Google 帳號後，作答紀錄和筆記會自動同步。'), h('div', { className: 've-row' }, h(V.Button, { variant: 'primary', onClick: function () { go('#/login'); } }, '登入'))))
@@ -267,7 +267,7 @@
           : h(R.Fragment, null, h('p', { className: 'body' }, '選一個資料夾，之後每次作答和寫筆記都會自動存進去，不需要帳號。就算瀏覽器的資料被清掉，重新選同一個資料夾就能全部找回來。'),
             h('div', { className: 've-row' }, h(V.Button, { variant: 'primary', onClick: pick }, '選擇備份資料夾'))),
         backup.error && h('p', { className: 'msg err', role: 'alert' }, backup.error),
-        backup.supported && h('ul', { className: 'steps body' }, h('li', null, '建議在「文件」裡新增一個資料夾，例如「獸醫國考備份」。'), h('li', null, '選放在 iCloud 雲碟或 Google 雲端硬碟裡的資料夾，電腦壞了也找得回來。兩台電腦選同一個資料夾，紀錄會合在一起。'), h('li', null, '重新開啟瀏覽器時如果出現詢問，選「每次造訪時都允許」，以後就不會再問。'))),
+        backup.supported && h('ul', { className: 'steps body' }, h('li', null, '建議在「文件」裡新增一個資料夾，例如「獸醫師國考備份」。'), h('li', null, '選放在 iCloud 雲碟或 Google 雲端硬碟裡的資料夾，電腦壞了也找得回來。兩台電腦選同一個資料夾，紀錄會合在一起。'), h('li', null, '重新開啟瀏覽器時如果出現詢問，選「每次造訪時都允許」，以後就不會再問。'))),
       h('section', { className: 've-card stack sec' }, h('h2', { className: 'heading' }, '手動備份'),
         h('p', { className: 'body' }, '把作答紀錄和筆記存成一個檔案。換裝置時，在新裝置匯入這個檔案就能接著寫。匯入不會刪掉現有的紀錄。' + (last ? '上次下載是 ' + (new Date(last).getMonth() + 1) + ' 月 ' + new Date(last).getDate() + ' 日。' : '')),
         h('div', { className: 've-row' }, h(V.Button, { onClick: function () { keep(); save(); } }, '下載備份'), h(V.Button, { onClick: function () { file.current.click(); } }, '匯入備份'), h('input', { ref: file, type: 'file', accept: '.json,application/json', hidden: true, onChange: load })),

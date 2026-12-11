@@ -42,7 +42,7 @@
 
   function TopBar(p) {
     return h('header', { className: 've-top' },
-      h('a', { className: 've-brand', href: p.homeHref || '#' }, p.name || '獸醫國考'),
+      h('a', { className: 've-brand', href: p.homeHref || '#' }, p.name || '獸醫師國考'),
       h('nav', { className: 've-nav', 'aria-label': '主選單' }, (p.items || []).map(function (it) {
         return h('a', { key: it.id, href: it.href || '#', 'aria-current': it.id === p.current ? 'page' : undefined, onClick: p.onNavigate && function (e) { e.preventDefault(); p.onNavigate(it.id); } }, it.label);
       })),
