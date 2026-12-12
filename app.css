@@ -57,3 +57,6 @@ a:focus-visible{outline:2px solid var(--umber);outline-offset:2px;border-radius:
 .remind{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-3);margin-bottom:var(--space-6)}
 .steps{margin:0;padding-left:1.4em}.steps li+li{margin-top:var(--space-2)}
 .login-wrap{display:grid;justify-items:center;padding-top:var(--space-8)}
+.ex{display:grid;gap:var(--space-3)}
+.ex-src{display:grid;gap:var(--space-1)}
+.ex-src p{margin:0}

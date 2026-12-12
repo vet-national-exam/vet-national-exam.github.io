@@ -103,6 +103,31 @@
     } });
   }
 
+  /* 詳解：按了才載入。BOOKS 取自考選部「獸醫師考試命題大綱暨參考用書」（114 年起適用），每科列前兩本 */
+  var BOOKS = [
+    'Pathologic Basis of Veterinary Disease（Zachary）、Pathology of Domestic Animals（Jubb, Kennedy & Palmer）',
+    'Veterinary Pharmacology and Therapeutics（Riviere & Papich）、Handbook of Veterinary Pharmacology（Hsu）',
+    'Duncan & Prasse’s Veterinary Laboratory Medicine（Latimer）、BSAVA Manual of Canine and Feline Clinical Pathology',
+    'Veterinary Medicine（Constable）、Small Animal Internal Medicine（Nelson & Couto）',
+    'Veterinary Microbiology and Microbial Disease（Quinn）、簡明獸醫傳染病學（潘銘正、蔡向榮）',
+    '獸醫公共衛生學（中華民國獸醫學會）、Veterinary Epidemiology（Thrusfield）'];
+  var exCache = {};
+  function loadEx(id) {
+    if (!exCache[id]) exCache[id] = fetch('data/ex/' + id + '.json').then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }).catch(function (e) { delete exCache[id]; throw e; });
+    return exCache[id];
+  }
+  function Explain(p) {
+    var open = useState(false), d = useState(null), err = useState(false), s = split(p.qid), on = useRef(true);
+    useEffect(function () { on.current = true; return function () { on.current = false; }; }, []);
+    function show() { open[1](true); err[1](false); loadEx(s.p).then(function (x) { on.current && d[1](x[s.n - 1]); }, function () { on.current && err[1](true); }); }
+    if (!open[0]) return h('div', null, h(V.Button, { onClick: show }, '看詳解'));
+    if (err[0]) return h('div', { className: 'ex' }, h('p', { role: 'alert' }, '詳解沒有載入成功，請檢查網路。'), h('div', null, h(V.Button, { onClick: show }, '再試一次')));
+    if (!d[0]) return h('p', { role: 'status' }, '載入詳解中…');
+    return h('div', { className: 'ex' }, h('p', null, d[0][1]), h('p', null, h('strong', null, '其他選項：'), d[0][2]),
+      h('div', { className: 'caption ve-muted ex-src' }, h('p', null, '考試大綱：' + INDEX.subjects[P[s.p].sub] + ' ' + d[0][0]), h('p', null, '想查書可看：' + BOOKS[P[s.p].sub]), h('p', null, '詳解由 AI 撰寫，沒有逐頁核對參考用書。有疑問時以原書與考選部公告為準。')),
+      h('div', null, h(V.Button, { onClick: function () { open[1](false); } }, '收起詳解')));
+  }
+
   /* mode: paper 練習整份 / mix 隨機、重做錯題 / exam 測驗 */
   function Quiz(p) {
     useStore();
@@ -160,7 +185,7 @@
             stem: h(R.Fragment, null, prev.length > 0 && h('div', { className: 'prev' }, prev.map(function (x) { return h('div', { key: x.n }, '前一題：' + x.s, h(Figs, { list: x.f })); })), q.s, h(Figs, { list: q.f })),
             options: KEYS.slice(0, q.o.length).map(function (k, i) { return { key: k, text: h(R.Fragment, null, q.o[i], q.of && q.of[k] && h(Figs, { list: q.of[k], alt: '選項 ' + k + ' 的圖' })) }; }),
             selected: a.s, answer: q.a, revealed: !!a.r, onSelect: pick, flagged: flag, onFlag: function () { store.set('f:' + qid, flag ? null : 1); },
-            explanation: Array.isArray(q.a) ? h('p', { className: 'official' }, '考選部更正答案：' + q.a.join('、') + ' 都給分。') : q.a === '*' ? h('p', { className: 'official' }, '考選部更正答案：這一題送分。') : null },
+            explanation: (function (fix) { return fix || pp.e ? h(R.Fragment, null, fix, !!pp.e && h(Explain, { qid: qid })) : null; })(Array.isArray(q.a) ? h('p', { className: 'official' }, '考選部更正答案：' + q.a.join('、') + ' 都給分。') : q.a === '*' ? h('p', { className: 'official' }, '考選部更正答案：這一題送分。') : null) },
             h(V.Button, { icon: 'prev', disabled: n === 1, onClick: function () { jump(n - 1); } }, '上一題'),
             ex ? null : a.r ? h(V.Button, { variant: 'plain', onClick: redo }, '重做這題') : h(V.Button, { variant: 'primary', disabled: !a.s, onClick: reveal }, '對答案'),
             h(V.Button, { iconEnd: 'next', disabled: n === ids.length, onClick: function () { jump(n + 1); } }, '下一題')),
