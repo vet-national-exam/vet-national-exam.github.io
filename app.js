@@ -60,17 +60,55 @@
   function subjectTotal(i) { return INDEX.papers.reduce(function (t, p) { return t + (p.sub === i ? p.n : 0); }, 0); }
   function range(i) { var l = INDEX.papers.filter(function (p) { return p.sub === i; }), y = l.map(function (p) { return p.y; }); return l.length ? '民國 ' + Math.min.apply(0, y) + '–' + Math.max.apply(0, y) + ' 年，' + l.length + ' 份試卷' : '還沒有試卷'; }
 
+  /* 主畫面的關鍵字搜尋：比對題幹和選項，空格分開的字要全部出現 */
+  var found = { q: '', sub: 'all' };   // 看完題目按上一頁回來時，搜尋字還在
+  function words(q) { return q.toLowerCase().split(/\s+/).filter(Boolean); }
+  function mark(text, ws) {
+    var re = new RegExp('(' + ws.map(function (w) { return w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|') + ')', 'gi');
+    return String(text).split(re).map(function (x, i) { return i % 2 ? h('mark', { key: i }, x) : x; });
+  }
+  function match(ws) {
+    var out = [];
+    INDEX.papers.slice().sort(function (a, b) { return b.y - a.y || b.s - a.s || a.sub - b.sub; }).forEach(function (p) {
+      cache[p.id].data.forEach(function (q, i) {
+        var t = (q.s + '\n' + q.o.join('\n')).toLowerCase();
+        if (ws.every(function (w) { return t.indexOf(w) > -1; })) out.push([p.id + '-' + (i + 1), p.sub]);
+      });
+    });
+    return out;
+  }
+
   function Home() {
     useStore();
     var st = stats(), last = store.get('l:last'), lp = last && P[last.p], p = lp || INDEX.papers[0], done = st.per[p.id] || 0;
+    var q = useState(found.q), sub = useState(found.sub), ws = words(q[0]);
+    var L = usePapers(ws.length ? INDEX.papers.map(function (x) { return x.id; }) : []);
+    var hits = useMemo(function () { return ws.length && L.ready ? match(ws) : []; }, [ws.join(' '), L.ready]);
+    var shown = hits.filter(function (x) { return sub[0] === 'all' || x[1] === sub[0]; });
+    found.q = q[0]; found.sub = sub[0];
     return h(R.Fragment, null,
       h('section', { className: 'resume' },
         h('p', { className: 'label' }, lp ? '上次寫到這裡' : '從最新一年開始'),
         h('h1', { className: 'title' }, paperName(p), h('span', null, INDEX.subjects[p.sub])),
         h('p', { className: 'body' }, done ? '已對答案 ' + done + ' 題，還有 ' + (p.n - done) + ' 題。' : '共 ' + p.n + ' 題。'),
         h('div', { className: 've-row' }, h('a', { className: 've-btn go', href: '#/paper/' + p.id + (lp ? '/' + last.n : '') }, lp ? '從第 ' + last.n + ' 題繼續' : '開始練習'), h('a', { className: 've-btn ghost', href: '#/random/all/' + seed() }, '隨機 20 題'))),
-      h('h2', { className: 'heading sec' }, '依科目練習'),
-      h('div', { className: 've-grid' }, INDEX.subjects.map(function (n, i) { return h(V.SubjectCard, { key: i, name: n, range: range(i), done: st.by[i].done, total: subjectTotal(i), rate: st.by[i].rate, href: '#/subject/' + i }); })));
+      h('h2', { className: 'heading sec' }, '搜尋題目'),
+      h('div', { className: 'stack' },
+        h('input', { className: 'field wide', type: 'search', id: 'q-search', 'aria-label': '用關鍵字搜尋題目', placeholder: '輸入關鍵字，例如：狂犬病', value: q[0], onChange: function (e) { q[1](e.target.value); } }),
+        h('p', { className: 'caption ve-muted' }, '搜尋題目和選項。多個關鍵字用空格分開，只列出全部符合的題目。'),
+        !ws.length ? null
+          : L.error ? h('div', { className: 'empty' }, h('p', null, '題目沒有載入成功，請檢查網路。'), h(V.Button, { onClick: L.retry }, '再試一次'))
+          : !L.ready ? h('p', { className: 'boot', role: 'status' }, '載入題目中…')
+          : h(R.Fragment, null,
+            h('p', { className: 'label', role: 'status' }, '找到 ' + shown.length.toLocaleString() + ' 題'),
+            h(Filter, { label: '科目', value: sub[0], onChange: sub[1], items: subjectTabs() }),
+            h(List, { key: ws.join(' ') + '|' + sub[0], items: shown, empty: '找不到符合的題目。換短一點的關鍵字試試。', stem: function (s) { return mark(s, ws); }, render: function (x, item) {
+              var lines = item.o.map(function (o, i) { var low = String(o).toLowerCase(); return ws.some(function (w) { return low.indexOf(w) > -1; }) ? h('p', { key: i }, KEYS[i] + ' ', mark(o, ws)) : null; }).filter(Boolean);
+              return lines.length ? h('div', { className: 'body ve-muted' }, lines) : null;
+            } }))),
+      !ws.length && h(R.Fragment, null,
+        h('h2', { className: 'heading sec' }, '依科目練習'),
+        h('div', { className: 've-grid' }, INDEX.subjects.map(function (n, i) { return h(V.SubjectCard, { key: i, name: n, range: range(i), done: st.by[i].done, total: subjectTotal(i), rate: st.by[i].rate, href: '#/subject/' + i }); }))));
   }
   function seed() { return Math.floor(Math.random() * 1e6); }
 
@@ -220,7 +258,7 @@
     return h('div', { className: 'stack' }, ids.map(function (x) {
       var s = split(x[0]), q = question(x[0]), pp = P[s.p];
       return h('article', { key: x[0], className: 've-card item' }, h('div', { className: 'between' }, h('p', { className: 'caption ve-muted' }, paperName(pp) + INDEX.subjects[pp.sub] + ' 第 ' + s.n + ' 題'), h('a', { className: 'label', href: '#/paper/' + s.p + '/' + s.n }, '看這題')),
-        h('p', { className: 'stem-s' }, q.s), p.render(x, q));
+        h('p', { className: 'stem-s' }, p.stem ? p.stem(q.s) : q.s), p.render(x, q));
     }), p.items.length > show[0] && h(V.Button, { onClick: function () { show[1](show[0] + 20); } }, '再顯示 20 題'));
   }
   function Filter(p) { return h('div', { className: 'tabs', role: 'group', 'aria-label': p.label }, p.items.map(function (x) { return h('button', { key: x[0], type: 'button', 'aria-pressed': p.value === x[0], onClick: function () { p.onChange(x[0]); } }, x[1]); })); }
