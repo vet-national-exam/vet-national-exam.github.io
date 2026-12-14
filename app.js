@@ -119,10 +119,11 @@
   function Explain(p) {
     var open = useState(false), d = useState(null), err = useState(false), s = split(p.qid), on = useRef(true);
     useEffect(function () { on.current = true; return function () { on.current = false; }; }, []);
-    function show() { open[1](true); err[1](false); loadEx(s.p).then(function (x) { on.current && d[1](x[s.n - 1]); }, function () { on.current && err[1](true); }); }
+    function show() { open[1](true); err[1](false); loadEx(s.p).then(function (x) { on.current && d[1](x[s.n - 1] || 'none'); }, function () { on.current && err[1](true); }); }
     if (!open[0]) return h('div', null, h(V.Button, { onClick: show }, '看詳解'));
     if (err[0]) return h('div', { className: 'ex' }, h('p', { role: 'alert' }, '詳解沒有載入成功，請檢查網路。'), h('div', null, h(V.Button, { onClick: show }, '再試一次')));
     if (!d[0]) return h('p', { role: 'status' }, '載入詳解中…');
+    if (d[0] === 'none') return h('p', { className: 'caption ve-muted' }, '這一題還沒有詳解。');
     return h('div', { className: 'ex' }, h('p', null, d[0][1]), h('p', null, h('strong', null, '其他選項：'), d[0][2]),
       h('div', { className: 'caption ve-muted ex-src' }, h('p', null, '考試大綱：' + INDEX.subjects[P[s.p].sub] + ' ' + d[0][0]), h('p', null, '想查書可看：' + BOOKS[P[s.p].sub]), h('p', null, '詳解由 AI 撰寫，沒有逐頁核對參考用書。有疑問時以原書與考選部公告為準。')),
       h('div', null, h(V.Button, { onClick: function () { open[1](false); } }, '收起詳解')));
