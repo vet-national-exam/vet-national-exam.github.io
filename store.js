@@ -1,9 +1,45 @@
 /* 使用者資料：先寫進這台裝置（localStorage），登入後再同步到雲端。
    每筆資料一個鍵：a:題號（作答） f:題號（標記） n:題號（筆記） x:試卷（測驗） l:last（上次位置）
-   每筆內容：{v 值, t 修改時間, b 上次和雲端一致時的 t, d 1=還沒同步} */
+   p:題號_編號（筆記照片，一張一筆）
+   每筆內容：{v 值, t 修改時間, b 上次和雲端一致時的 t, d 1=還沒同步}
+   照片太大，localStorage 放不下，改存在 IndexedDB；其他資料照舊。 */
 (function () {
   'use strict';
-  function makeStore(ls, cloud) {
+  function photoDb() {
+    var opened = null;
+    function db() {
+      if (!opened) opened = new Promise(function (ok, no) {
+        var o = indexedDB.open('vetexam-photos', 1);
+        o.onupgradeneeded = function () { o.result.createObjectStore('kv'); };
+        o.onsuccess = function () { ok(o.result); };
+        o.onerror = function () { opened = null; no(o.error); };
+      });
+      return opened;
+    }
+    function run(mode, fn) {
+      return db().then(function (d) {
+        return new Promise(function (ok, no) {
+          var t = d.transaction('kv', mode), r = fn(t.objectStore('kv'));
+          t.oncomplete = function () { ok(r && r.result); };
+          t.onabort = t.onerror = function () { no(t.error); };
+        });
+      });
+    }
+    function range(p) { return IDBKeyRange.bound(p, p + '￿'); }
+    return {
+      load: function (p) {
+        var out = [];
+        return run('readonly', function (s) { s.openCursor(range(p)).onsuccess = function (e) { var c = e.target.result; if (c) { out.push([c.key, c.value]); c.continue(); } }; }).then(function () { return out; });
+      },
+      put: function (k, v) { return run('readwrite', function (s) { s.put(v, k); }); },
+      clear: function (p) { return run('readwrite', function (s) { s.delete(range(p)); }); }
+    };
+  }
+  function isPhoto(k) { return k.indexOf('p:') === 0; }
+
+  function makeStore(ls, cloud, photos) {
+    photos = photos || photoDb();
+    var loaded = Promise.resolve(), connecting = false;
     var P = 've:', mem = new Map(), subs = [], ver = 0, unsub = null, timer = null, busy = false, ready = false, full = false, failed = false, retry = 4000;
     var remembered = null;
     try { remembered = JSON.parse(ls.getItem(P + '@user')); } catch (e) {}
@@ -14,7 +50,18 @@
     function pre(ns) { return P + (ns || S.ns) + ':'; }
     function emit() { ver++; subs.slice().forEach(function (f) { f(ver); }); }
     function persist(k) {
+      if (isPhoto(k)) return photos.put(pre() + k, Object.assign({}, mem.get(k))).then(function () { return true; }, function (e) { full = true; if (typeof console !== 'undefined') console.error('photo save', e); emit(); return false; });
       try { ls.setItem(pre() + k, JSON.stringify(mem.get(k))); full = false; } catch (e) { full = true; }
+      return Promise.resolve(!full);
+    }
+    /* 把這個帳號（或訪客）的照片讀進記憶體。已經在記憶體裡的比較新，不覆蓋。 */
+    function loadPhotos() {
+      var p = pre(), m = mem;
+      return photos.load(p).then(function (list) {
+        if (m !== mem || !list.length) return;
+        list.forEach(function (x) { var k = x[0].slice(p.length); if (!m.has(k)) m.set(k, x[1]); });
+        emit(); push(600);
+      }, function (e) { if (typeof console !== 'undefined') console.error('photo load', e); });
     }
     function readAll(ns) {
       var m = new Map(), p = pre(ns), i, key;
@@ -28,6 +75,7 @@
       var p = pre(ns), del = [], i;
       for (i = 0; i < ls.length; i++) if (ls.key(i).indexOf(p) === 0) del.push(ls.key(i));
       del.forEach(function (k) { ls.removeItem(k); });
+      photos.clear(p).catch(function () {});
     }
     function dirty() { var o = []; mem.forEach(function (e, k) { if (e.d) o.push(k); }); return o; }
     function text(h) { return String(h || '').replace(/<[^>]*>/g, '').trim(); }
@@ -62,7 +110,9 @@
     }
     function flush() {
       if (!S.user || !ready || busy) return;
-      var keys = dirty().slice(0, 200); if (!keys.length) return;
+      var keys = [], size = 0;   // 照片比較大，一批不超過約 4 MB
+      dirty().slice(0, 200).some(function (k) { var n = String(mem.get(k).v || '').length; if (keys.length && size + n > 4e6) return true; keys.push(k); size += n; return false; });
+      if (!keys.length) return;
       var uid = S.user.uid, sent = keys.map(function (k) { var e = mem.get(k); return { k: k, v: e.v, t: e.t, d: device }; });
       busy = true; emit();
       cloud.write(uid, sent).then(function () {
@@ -91,35 +141,46 @@
       });
       return changed;
     }
-    function adoptGuest() {
-      var g = readAll('guest'); if (!g.size) return;
+    function adoptGuest(pics) {
+      var g = readAll('guest'), gp = pre('guest');
+      (pics || []).forEach(function (x) { g.set(x[0].slice(gp.length), x[1]); });
+      if (!g.size) return;
+      var saves = [];
       g.forEach(function (e, k) {
         if (e.v == null || e.v === '') return;
         var m = mem.get(k);
         if (!m || m.v == null) mem.set(k, { v: e.v, t: e.t, b: m ? m.b : undefined, d: 1 });
         else if (k.indexOf('n:') === 0 && m.v !== e.v) mem.set(k, { v: joinNotes(m.v, e.v), t: Math.max(m.t, e.t) + 1, b: m.b, d: 1 });
         else if (e.t > m.t) mem.set(k, { v: e.v, t: e.t, b: m.b, d: 1 });
-        persist(k);
+        saves.push(persist(k));
       });
-      if (!full) clearNs('guest');
+      /* 全部都存好了才清掉訪客那一份 */
+      return Promise.all(saves).then(function (ok) { if (ok.every(Boolean)) clearNs('guest'); });
     }
     function open(user) {
       if (unsub) { unsub(); unsub = null; }
-      clearTimeout(timer); busy = false; ready = false; failed = false;
-      S.user = user; S.ns = user ? 'u.' + user.uid : 'guest'; mem = readAll(S.ns);
+      clearTimeout(timer); busy = false; ready = false; failed = false; connecting = false;
+      S.user = user; S.ns = user ? 'u.' + user.uid : 'guest'; mem = readAll(S.ns); loaded = loadPhotos();
     }
     function connect() {
-      var uid = S.user.uid, since = +ls.getItem(pre() + '@sync') || 0;
-      adoptGuest();
-      unsub = cloud.listen(uid, since, function (items, maxS) {
-        if (!S.user || S.user.uid !== uid) return;
-        merge(items); ready = true; failed = false;
-        if (maxS) try { ls.setItem(pre() + '@sync', String(maxS)); } catch (e) {}
-        emit(); push(50);
-      }, function (err) { failed = true; if (typeof console !== 'undefined') console.error('sync listen', err); emit(); });
+      var uid = S.user.uid, mine = mem;
+      if (connecting) return;
+      connecting = true;
+      Promise.all([loaded, photos.load(pre('guest')).catch(function () { return []; })]).then(function (r) {
+        if (mine !== mem || unsub) return;
+        var since = +ls.getItem(pre() + '@sync') || 0;
+        adoptGuest(r[1]);
+        unsub = cloud.listen(uid, since, function (items, maxS) {
+          if (!S.user || S.user.uid !== uid) return;
+          merge(items); ready = true; failed = false;
+          if (maxS) try { ls.setItem(pre() + '@sync', String(maxS)); } catch (e) {}
+          emit(); push(50);
+        }, function (err) { failed = true; if (typeof console !== 'undefined') console.error('sync listen', err); emit(); });
+        emit();
+      });
     }
 
-    if (cloud && remembered) open(remembered); else mem = readAll('guest');
+    if (cloud && remembered) open(remembered); else { mem = readAll('guest'); loaded = loadPhotos(); }
     if (cloud) cloud.onUser(function (u) {
       if (u) {
         if (!S.user || S.user.uid !== u.uid) open(u); else S.user = u;
@@ -144,8 +205,9 @@
       if (!data || data.app !== 'vetexam' || !data.items) throw new Error('bad file');
       var n = 0;
       Object.keys(data.items).forEach(function (k) {
-        var r = data.items[k], e = mem.get(k); if (!/^[afnxl]:[\w-]+$/.test(k) || !r || typeof r.t !== 'number' || r.v == null || r.v === '') return;
+        var r = data.items[k], e = mem.get(k); if (!/^[afnxlp]:[\w-]+$/.test(k) || !r || typeof r.t !== 'number' || r.v == null || r.v === '') return;
         if (k.charAt(0) === 'n' && typeof r.v !== 'string') return;
+        if (isPhoto(k) && !/^data:image\/(jpeg|png|webp);base64,/.test(r.v)) return;
         var v = r.v;
         if (e && e.v != null && e.v !== '') { if (JSON.stringify(e.v) === JSON.stringify(v)) return; if (k.charAt(0) === 'n') v = joinNotes(e.v, v); else if (e.t >= r.t) return; }
         mem.set(k, { v: v, t: Date.now(), b: e ? e.b : undefined, d: 1 }); S.rev[k] = (S.rev[k] || 0) + 1; persist(k); n++;
@@ -163,7 +225,7 @@
     }
     /* 給自動備份用：含刪除紀錄，才能讓刪除也同步過去 */
     S.allItems = function () { var o = {}; mem.forEach(function (e, k) { o[k] = { v: e.v, t: e.t, d: device }; }); return o; };
-    S.mergeItems = function (items) { merge(Object.keys(items).filter(function (k) { return /^[afnxl]:[\w-]+$/.test(k) && items[k] && typeof items[k].t === 'number'; }).map(function (k) { return Object.assign({ k: k }, items[k]); })); emit(); };
+    S.mergeItems = function (items) { merge(Object.keys(items).filter(function (k) { return /^[afnxlp]:[\w-]+$/.test(k) && items[k] && typeof items[k].t === 'number'; }).map(function (k) { return Object.assign({ k: k }, items[k]); })); emit(); };
     S.markSaved = function (all) { mem.forEach(function (e, k) { if (e.d && all[k] && all[k].t === e.t) { delete e.d; e.b = e.t; persist(k); } }); };
     S.unsaved = function () { return dirty().length; };
     S.full = function () { return full; };

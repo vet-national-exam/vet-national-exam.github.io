@@ -158,6 +158,7 @@
           return h('button', { key: c[0], type: 'button', onMouseDown: keep, onClick: function () { ref.current = c; run(cmd, c[0]); setMenu(null); } }, h('i', { style: { background: 'var(--' + c[1] + ')' } }), c[2]);
         }), none && h('button', { type: 'button', onMouseDown: keep, onClick: function () { run(cmd, 'transparent'); setMenu(null); } }, h('i', { className: 've-none' }), '無')));
     }
+    function images(list) { return Array.prototype.filter.call(list || [], function (f) { return /^image\//.test(f.type); }); }
     return h('section', { className: 've-card ve-note', ref: box, 'aria-label': (p.label || '') + '筆記' },
       h('div', { className: 've-note-head' }, h('h2', { className: 'label' }, h(Icon, { name: 'note' }), h('span', null, (p.label ? p.label + '的' : '') + '筆記')), p.status && h('span', { className: 've-muted caption', role: 'status' }, p.status)),
       h('div', { className: 've-tools', role: 'toolbar', 'aria-label': '文字格式' },
@@ -169,7 +170,10 @@
       h('div', { className: 've-paper' },
         empty && h('p', { className: 've-ph note', 'aria-hidden': true }, p.placeholder || '寫下這題的關鍵、口訣，或為什麼會選錯。'),
         h('div', { ref: ed, className: 've-edit note', contentEditable: true, suppressContentEditableWarning: true, role: 'textbox', 'aria-multiline': true, 'aria-label': (p.label || '') + '筆記內容', spellCheck: false, onInput: changed,
-          onPaste: function (e) { e.preventDefault(); document.execCommand('insertText', false, e.clipboardData.getData('text/plain')); } })));
+          onDragOver: function (e) { if (Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') > -1) e.preventDefault(); },
+          onDrop: function (e) { if (!e.dataTransfer.files.length) return; e.preventDefault(); if (p.onFiles) p.onFiles(images(e.dataTransfer.files)); },
+          onPaste: function (e) { e.preventDefault(); var f = images(e.clipboardData.files); if (f.length && p.onFiles) p.onFiles(f); else document.execCommand('insertText', false, e.clipboardData.getData('text/plain')); } })),
+      p.footer);
   }
 
   window.VetExam = Object.assign(window.VetExam || {}, { accepts: accepts, Icon: Icon, Button: Button, Progress: Progress, SyncStatus: SyncStatus, TopBar: TopBar, LoginCard: LoginCard, SubjectCard: SubjectCard, QuestionCard: QuestionCard, AnswerSheet: AnswerSheet, NoteEditor: NoteEditor });

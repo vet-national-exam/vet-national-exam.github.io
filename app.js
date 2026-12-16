@@ -126,7 +126,55 @@
       })));
   }
 
+  /* 筆記照片：一張一筆 p:題號_編號，內容是壓縮過的圖 */
+  var IMG = /^data:image\/(jpeg|png|webp);base64,/;
+  function photos(qid) { return store.all('p:' + qid + '_').filter(function (x) { return IMG.test(x[1]); }).sort(function (a, b) { return a[0] < b[0] ? -1 : 1; }); }
+  function shrink(file) {
+    return new Promise(function (ok, no) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        var side = 1600, q = 0.82, out;
+        do {
+          var k = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas'), g = c.getContext('2d');
+          c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+          g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+          out = c.toDataURL('image/jpeg', q); side = Math.round(side * 0.8); q = Math.max(0.6, q - 0.06);
+        } while (out.length > 400000 && side > 300);
+        ok(out);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); no(new Error('bad image')); };
+      img.src = url;
+    });
+  }
+  function Photos(p) {
+    var big = useState(null), ask = useState(null), box = useRef(null), file = useRef(null);
+    useEffect(function () { if (big[0] && box.current && !box.current.open) box.current.showModal(); }, [big[0]]);
+    if (!p.list.length && !p.onFiles) return null;
+    return h('div', { className: 'photos' },
+      p.list.length > 0 && h('ul', null, p.list.map(function (x, i) {
+        return h('li', { key: x[0] },
+          h('button', { type: 'button', className: 'thumb', 'aria-label': '放大第 ' + (i + 1) + ' 張照片', onClick: function () { big[1](x[1]); } }, h('img', { src: x[1], alt: '筆記照片 ' + (i + 1) })),
+          p.onRemove && h('button', { type: 'button', className: 'del' + (ask[0] === x[0] ? ' sure' : ''), onBlur: function () { ask[1](null); }, onClick: function () { if (ask[0] === x[0]) p.onRemove(x[0]); else ask[1](x[0]); } }, ask[0] === x[0] ? '確定刪除' : '刪除'));
+      })),
+      p.onFiles && h('div', { className: 've-row' },
+        h(V.Button, { onClick: function () { file.current.click(); } }, '加照片'),
+        h('input', { ref: file, type: 'file', accept: 'image/*', multiple: true, hidden: true, onChange: function (e) { var f = Array.prototype.slice.call(e.target.files); e.target.value = ''; p.onFiles(f); } }),
+        p.msg && h('span', { className: 'caption ve-muted', role: 'status' }, p.msg)),
+      big[0] && h('dialog', { ref: box, className: 'viewer', onClose: function () { big[1](null); }, onClick: function () { box.current.close(); } },
+        h('img', { src: big[0], alt: '放大的筆記照片' }), h(V.Button, null, '關閉')));
+  }
+
   function Note(p) {
+    var msg = useState('');
+    function add(files) {
+      if (!files.length) return;
+      msg[1]('處理照片中…'); keep();
+      var bad = 0;
+      files.reduce(function (done, f, i) {
+        return done.then(function () { return shrink(f).then(function (data) { store.set('p:' + p.qid + '_' + Date.now().toString(36) + i + Math.random().toString(36).slice(2, 6), data); }, function () { bad++; }); });
+      }, Promise.resolve()).then(function () { msg[1](bad ? '有 ' + bad + ' 張讀不出來，請改用 JPG 或 PNG' : ''); });
+    }
     var key = 'n:' + p.qid, st = useState(''), timer = useRef(0), pend = useRef(null);
     var init = useMemo(function () { return clean(store.get(key)); }, []);
     function save() { clearTimeout(timer.current); if (pend.current === null) return; store.set(key, pend.current); pend.current = null; st[1](store.status() === 'full' ? '空間滿了，沒有存到這台裝置' : '已儲存'); }
@@ -135,7 +183,9 @@
       document.addEventListener('visibilitychange', hid); window.addEventListener('pagehide', save);
       return function () { save(); document.removeEventListener('visibilitychange', hid); window.removeEventListener('pagehide', save); };
     }, []);
-    return h(V.NoteEditor, { label: p.label, status: st[0], initialHtml: init, onChange: function (x) {
+    return h(V.NoteEditor, { label: p.label, status: st[0], initialHtml: init, onFiles: add,
+      footer: h(Photos, { list: photos(p.qid), msg: msg[0], onFiles: add, onRemove: function (id) { store.set('p:' + p.qid + '_' + id, null); } }),
+      onChange: function (x) {
       if (x.length > 300000) { st[1]('這則筆記太長，後面的內容沒有儲存'); return; }
       pend.current = x; st[1]('儲存中…'); clearTimeout(timer.current); timer.current = setTimeout(save, 500);
     } });
@@ -200,6 +250,7 @@
       if (p.mode === 'paper') { var l = store.get('l:last'); if (!l || l.p !== p.paper || l.n !== n) store.set('l:last', { p: p.paper, n: n }); }
     }, [n]);
     var act = useRef(null); act.current = function (e) {
+      if (document.querySelector('dialog[open]')) return;
       if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing || e.target.isContentEditable || /^(SELECT|TEXTAREA)$/.test(e.target.tagName) || (e.target.tagName === 'INPUT' && e.target.type !== 'radio')) return;
       var k = e.key.toUpperCase(), radio = e.target.tagName === 'INPUT';
       if (KEYS.indexOf(k) > -1) pick(k); else if (k === 'ARROWRIGHT' && !radio) jump(n + 1); else if (k === 'ARROWLEFT' && !radio) jump(n - 1); else if (k === 'ENTER' && !/^(BUTTON|A)$/.test(e.target.tagName)) { if (ans(qid) && ans(qid).r) jump(n + 1); else reveal(); } else return;
@@ -228,7 +279,7 @@
             h(V.Button, { icon: 'prev', disabled: n === 1, onClick: function () { jump(n - 1); } }, '上一題'),
             ex ? null : a.r ? h(V.Button, { variant: 'plain', onClick: redo }, '重做這題') : h(V.Button, { variant: 'primary', disabled: !a.s, onClick: reveal }, '對答案'),
             h(V.Button, { iconEnd: 'next', disabled: n === ids.length, onClick: function () { jump(n + 1); } }, '下一題')),
-          h(V.AnswerSheet, { current: n, onJump: jump, items: ids.map(function (x) { var v = ans(x) || {}; return { selected: v.s, revealed: !!v.r, answer: question(x).a, flagged: !!store.get('f:' + x), noted: !!store.get('n:' + x) }; }) })),
+          h(V.AnswerSheet, { current: n, onJump: jump, items: ids.map(function (x) { var v = ans(x) || {}; return { selected: v.s, revealed: !!v.r, answer: question(x).a, flagged: !!store.get('f:' + x), noted: !!store.get('n:' + x) || photos(x).length > 0 }; }) })),
         h(Note, { key: store.ns + qid + (store.rev['n:' + qid] || 0), qid: qid, label: '第 ' + (p.mode === 'mix' ? n : sp.n) + ' 題' })));
   }
   function Paper(p) {
@@ -280,10 +331,13 @@
   function Notes() {
     useStore();
     var s = useState(''), sub = useState('all');
-    var items = store.all('n:').filter(function (x) { var p = P[split(x[0]).p]; return p && (sub[0] === 'all' || p.sub === sub[0]) && (!s[0].trim() || plain(x[1]).toLowerCase().indexOf(s[0].trim().toLowerCase()) > -1); }).sort(function (a, b) { return b[2] - a[2]; });
+    var rows = {}, word = s[0].trim().toLowerCase();
+    store.all('n:').forEach(function (x) { rows[x[0]] = [x[0], x[1], x[2]]; });
+    store.all('p:').forEach(function (x) { var q = x[0].slice(0, x[0].lastIndexOf('_')), r = rows[q] || (rows[q] = [q, '', 0]); r[2] = Math.max(r[2], x[2]); });
+    var items = Object.keys(rows).map(function (k) { return rows[k]; }).filter(function (x) { var p = P[split(x[0]).p]; return p && (sub[0] === 'all' || p.sub === sub[0]) && (!word || plain(x[1]).toLowerCase().indexOf(word) > -1); }).sort(function (a, b) { return b[2] - a[2]; });
     return h(R.Fragment, null, h('div', { className: 'between' }, h('h1', { className: 'title' }, '筆記'), h('span', { className: 'label ve-muted' }, items.length + ' 則')),
       h('div', { className: 'stack', style: { margin: '16px 0' } }, h('input', { className: 'field', type: 'search', id: 'note-search', 'aria-label': '搜尋筆記', placeholder: '搜尋筆記內容', value: s[0], onChange: function (e) { s[1](e.target.value); } }), h(Filter, { label: '科目', value: sub[0], onChange: sub[1], items: subjectTabs() })),
-      h(List, { key: sub[0], items: items, empty: s[0] ? '找不到符合的筆記。' : '還沒有筆記。作答時在題目旁邊寫下的內容會收在這裡。', render: function (x) { return h('div', { className: 've-edit note', dangerouslySetInnerHTML: { __html: clean(x[1]) } }); } }));
+      h(List, { key: sub[0], items: items, empty: s[0] ? '找不到符合的筆記。' : '還沒有筆記。作答時在題目旁邊寫下的內容會收在這裡。', render: function (x) { return h(R.Fragment, null, x[1] && h('div', { className: 've-edit note', dangerouslySetInnerHTML: { __html: clean(x[1]) } }), h(Photos, { list: photos(x[0]) })); } }));
   }
   function Progress() {
     useStore();
